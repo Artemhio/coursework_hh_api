@@ -5,11 +5,11 @@ from typing import Any
 
 
 class APIClient(ABC):
-    """Abstract base class for working with vacancy APIs."""
+    """Абстрактный класс для работы с API сервисов вакансий."""
 
     @abstractmethod
     def _connect(self) -> None:
-        """Check that API is available and connection is OK."""
+        """Проверяет доступность API и корректность подключения."""
         raise NotImplementedError
 
     @abstractmethod
@@ -20,11 +20,11 @@ class APIClient(ABC):
         page: int = 0,
     ) -> list[dict[str, Any]]:
         """
-        Get vacancies from API by search query.
+        Получает список вакансий по строке поиска.
 
-        :param query: search text, e.g. 'Python'
-        :param per_page: number of vacancies per page
-        :param page: page number starting from 0
-        :return: list of raw vacancy dicts from API
+        :param query: текст поискового запроса, например 'Python'
+        :param per_page: количество вакансий на странице
+        :param page: номер страницы, начиная с 0
+        :return: список словарей с «сырыми» данными вакансий
         """
         raise NotImplementedError
