@@ -41,7 +41,7 @@ class JsonStorage(AbstractVacancyStorage):
         if not isinstance(data, list):
             return []
 
-        # Оставляем только словари на случай мусора в файле.
+        # Оставляем только словари на случай мусора в файле
         return [item for item in data if isinstance(item, dict)]
 
     def _save_raw(self, data: list[dict[str, Any]]) -> None:
@@ -61,15 +61,20 @@ class JsonStorage(AbstractVacancyStorage):
         :param vacancies: итерируемый объект с экземплярами Vacancy.
         """
         raw = self._load_raw()
-        existing_urls = {item.get("url") for item in raw}
+        existing_urls = {
+            item.get("url")
+            for item in raw
+            if isinstance(item, dict) and item.get("url") is not None
+        }
 
         changed = False
         for vacancy in vacancies:
             url = vacancy.url
-            if url in existing_urls:
+            if not url or url in existing_urls:
                 continue
 
-            raw.append(vacancy.to_dict())
+            vacancy_dict = vacancy.to_dict()
+            raw.append(vacancy_dict)
             existing_urls.add(url)
             changed = True
 
@@ -81,9 +86,9 @@ class JsonStorage(AbstractVacancyStorage):
         Возвращает вакансии, отфильтрованные по критериям.
 
         Поддерживаемые критерии:
-        - city: город (сравнение по полю area_name без учёта регистра);
+        - area / city: город (сравнение по полю area_name, без учёта регистра);
         - keyword: ключевое слово в названии, требованиях или обязанностях;
-        - min_salary: минимальная зарплата (сравнение по полю salary_from).
+        - min_salary: минимальная зарплата (по сортировочному значению зарплаты).
 
         :param criteria: критерии фильтрации.
         :return: список подходящих вакансий.
@@ -94,20 +99,21 @@ class JsonStorage(AbstractVacancyStorage):
         for item in raw:
             try:
                 vacancies.append(Vacancy.from_dict(item))
-            except TypeError:
+            except (TypeError, ValueError):
                 # Если структура словаря не совпала с ожидаемой — пропускаем.
                 continue
 
-        city = criteria.get("city")
+        # Поддерживаем синонимы area/city
+        area = criteria.get("area") or criteria.get("city")
         keyword = criteria.get("keyword")
         min_salary = criteria.get("min_salary")
 
-        if city:
-            city_lower = str(city).lower()
+        if area:
+            area_lower = str(area).lower()
             vacancies = [
                 v
                 for v in vacancies
-                if (v.area_name or "").lower() == city_lower
+                if (v.area_name or "").lower() == area_lower
             ]
 
         if keyword:
@@ -131,10 +137,8 @@ class JsonStorage(AbstractVacancyStorage):
 
             if min_salary_val is not None:
                 vacancies = [
-                    v
-                    for v in vacancies
-                    if v.salary_from is not None
-                    and int(v.salary_from) >= min_salary_val
+                    v for v in vacancies
+                    if v.sort_index >= min_salary_val
                 ]
 
         return vacancies
