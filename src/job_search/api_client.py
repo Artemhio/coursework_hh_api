@@ -13,17 +13,17 @@ class ApiClient:
 
     Обязанности класса:
     - выполнять запросы к API (через HHApi);
-    - сохранять вакансии в хранилище;
+    - сохранять вакансии в хранилище (JSON, CSV и т.д.);
     - загружать вакансии из хранилища;
-    - предоставлять удобные методы для фильтрации и сортировки вакансий.
+    - обеспечивать единое рабочее API для верхнего уровня программы.
     """
 
     def __init__(self, api: HHApi, storage: AbstractVacancyStorage) -> None:
         """
         Конструктор API-клиента.
 
-        :param api: объект, реализующий взаимодействие с API hh.ru.
-        :param storage: объект хранилища вакансий.
+        :param api: объект, реализующий взаимодействие с API hh.ru
+        :param storage: объект хранилища вакансий (JSON и т.д.)
         """
         self.api = api
         self.storage = storage
@@ -32,9 +32,9 @@ class ApiClient:
         """
         Выполняет поиск вакансий на hh.ru и сохраняет их в хранилище.
 
-        :param keyword: текст поискового запроса (например: "Python разработчик").
-        :param pages: количество страниц API, которые нужно загрузить.
-        :return: список найденных вакансий (список объектов Vacancy).
+        :param keyword: поисковый запрос (например: "Python разработчик")
+        :param pages: количество страниц API, которые нужно загрузить
+        :return: список найденных вакансий
         """
         vacancies = self.api.get_vacancies(keyword=keyword, pages=pages)
         self.storage.add_vacancies(vacancies)
@@ -42,37 +42,39 @@ class ApiClient:
 
     def load_from_storage(self) -> List[Vacancy]:
         """
-        Загружает список всех вакансий из хранилища.
+        Загружает список вакансий из хранилища.
 
-        :return: список объектов Vacancy.
+        :return: список объектов Vacancy
         """
-        return self.storage.get_vacancies()
+        return self.storage.load_vacancies()
 
     def filter_by_keyword(self, keyword: str) -> List[Vacancy]:
         """
-        Фильтрует вакансии по ключевому слову в требованиях или обязанностях.
-
-        :param keyword: ключевое слово (например: "Django").
-        :return: список подходящих вакансий.
+        Фильтрует вакансии по ключевому слову в:
+        - названии вакансии
+        - требованиях
+        - обязанностях
         """
         keyword = keyword.lower()
-        all_vacancies = self.load_from_storage()
+        all_vacancies = self.storage.load_vacancies()
 
-        return [
-            vac
-            for vac in all_vacancies
-            if keyword in (vac.requirement or "").lower()
-            or keyword in (vac.responsibility or "").lower()
-            or keyword in (vac.name or "").lower()
-        ]
+        result: list[Vacancy] = []
+        for vac in all_vacancies:
+            parts = [
+                (vac.name or "").lower(),
+                (vac.requirement or "").lower(),
+                (vac.responsibility or "").lower(),
+            ]
+            if any(keyword in part for part in parts):
+                result.append(vac)
+
+        return result
 
     def top_by_salary(self, n: int) -> List[Vacancy]:
         """
         Возвращает топ N вакансий с самой высокой зарплатой.
 
-        :param n: количество вакансий в топе.
-        :return: список вакансий, отсортированных по убыванию зарплаты.
+        :param n: количество вакансий в топе
         """
-        vacancies = self.load_from_storage()
-        # Vacancy уже сравнивается по sort_index (см. dataclass(order=True))
+        vacancies = self.storage.load_vacancies()
         return sorted(vacancies, reverse=True)[:n]
