@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import List
 
 from .hh_api import HHApi
-from .storage_base import StorageBase  # если имя другого класса — скажи, подправлю
+from .storage_base import AbstractVacancyStorage
 from .vacancy import Vacancy
 
 
@@ -13,17 +13,17 @@ class ApiClient:
 
     Обязанности класса:
     - выполнять запросы к API (через HHApi);
-    - сохранять вакансии в хранилище (JSON, CSV и т.д.);
+    - сохранять вакансии в хранилище (JSON, БД и т.д.);
     - загружать вакансии из хранилища;
-    - обеспечивать единое рабочее API для верхнего уровня программы.
+    - предоставлять удобные методы для работы с вакансиями.
     """
 
-    def __init__(self, api: HHApi, storage: StorageBase) -> None:
+    def __init__(self, api: HHApi, storage: AbstractVacancyStorage) -> None:
         """
         Конструктор API-клиента.
 
         :param api: объект, реализующий взаимодействие с API hh.ru
-        :param storage: объект хранилища (JSON-хранилище или другое)
+        :param storage: объект хранилища вакансий
         """
         self.api = api
         self.storage = storage
@@ -37,32 +37,25 @@ class ApiClient:
         :return: список найденных вакансий (список объектов Vacancy)
         """
         vacancies = self.api.get_vacancies(keyword=keyword, pages=pages)
-        self.storage.save_vacancies(vacancies)
+        self.storage.add_vacancies(vacancies)
         return vacancies
 
     def load_from_storage(self) -> List[Vacancy]:
         """
-        Загружает список вакансий из хранилища.
+        Загружает список всех вакансий из хранилища.
 
         :return: список объектов Vacancy
         """
-        return self.storage.load_vacancies()
+        return self.storage.get_vacancies()
 
     def filter_by_keyword(self, keyword: str) -> List[Vacancy]:
         """
-        Фильтрует вакансии по ключевому слову в требованиях или обязанностях.
+        Фильтрует вакансии по ключевому слову в названии, требованиях или обязанностях.
 
         :param keyword: ключевое слово (например: "Django")
         :return: список подходящих вакансий
         """
-        keyword = keyword.lower()
-        all_vacancies = self.storage.load_vacancies()
-
-        return [
-            vac for vac in all_vacancies
-            if keyword in (vac.requirement or "").lower()
-            or keyword in (vac.responsibility or "").lower()
-        ]
+        return self.storage.get_vacancies(keyword=keyword)
 
     def top_by_salary(self, n: int) -> List[Vacancy]:
         """
@@ -71,5 +64,5 @@ class ApiClient:
         :param n: количество вакансий в топе
         :return: список вакансий, отсортированных по убыванию зарплаты
         """
-        vacancies = self.storage.load_vacancies()
+        vacancies = self.storage.get_vacancies()
         return sorted(vacancies, reverse=True)[:n]
