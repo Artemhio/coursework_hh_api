@@ -41,7 +41,7 @@ class JsonStorage(AbstractVacancyStorage):
         if not isinstance(data, list):
             return []
 
-        # Оставляем только словари на случай мусора в файле
+        # Оставляем только словари на случай мусора в файле.
         return [item for item in data if isinstance(item, dict)]
 
     def _save_raw(self, data: list[dict[str, Any]]) -> None:
@@ -65,14 +65,11 @@ class JsonStorage(AbstractVacancyStorage):
 
         changed = False
         for vacancy in vacancies:
-            # Берём словарь напрямую из __dict__, чтобы не привязываться к полям.
-            vacancy_dict = dict(vacancy.__dict__)
-
-            url = vacancy_dict.get("url")
+            url = vacancy.url
             if url in existing_urls:
                 continue
 
-            raw.append(vacancy_dict)
+            raw.append(vacancy.to_dict())
             existing_urls.add(url)
             changed = True
 
@@ -83,9 +80,9 @@ class JsonStorage(AbstractVacancyStorage):
         """
         Возвращает вакансии, отфильтрованные по критериям.
 
-        Поддерживаемые критерии (минимальный набор):
-        - city: город (строка, сравнение по равенству без учёта регистра);
-        - keyword: ключевое слово в названии (name/title) без учёта регистра;
+        Поддерживаемые критерии:
+        - city: город (сравнение по полю area_name без учёта регистра);
+        - keyword: ключевое слово в названии, требованиях или обязанностях;
         - min_salary: минимальная зарплата (сравнение по полю salary_from).
 
         :param criteria: критерии фильтрации.
@@ -96,9 +93,9 @@ class JsonStorage(AbstractVacancyStorage):
 
         for item in raw:
             try:
-                vacancies.append(Vacancy(**item))
+                vacancies.append(Vacancy.from_dict(item))
             except TypeError:
-                # Если структура словаря не совпала с __init__ Vacancy — пропускаем.
+                # Если структура словаря не совпала с ожидаемой — пропускаем.
                 continue
 
         city = criteria.get("city")
@@ -110,20 +107,19 @@ class JsonStorage(AbstractVacancyStorage):
             vacancies = [
                 v
                 for v in vacancies
-                if getattr(v, "city", None) and str(getattr(v, "city")).lower() == city_lower
+                if (v.area_name or "").lower() == city_lower
             ]
 
         if keyword:
             kw_lower = str(keyword).lower()
 
             def _matches_keyword(v: Vacancy) -> bool:
-                name = getattr(v, "name", None) or getattr(v, "title", None)
-                descr = getattr(v, "description", None)
-                text_parts = [
-                    str(name).lower() if name else "",
-                    str(descr).lower() if descr else "",
+                parts = [
+                    (v.name or "").lower(),
+                    (v.requirement or "").lower(),
+                    (v.responsibility or "").lower(),
                 ]
-                return any(kw_lower in part for part in text_parts)
+                return any(kw_lower in part for part in parts)
 
             vacancies = [v for v in vacancies if _matches_keyword(v)]
 
@@ -137,8 +133,8 @@ class JsonStorage(AbstractVacancyStorage):
                 vacancies = [
                     v
                     for v in vacancies
-                    if getattr(v, "salary_from", None) is not None
-                    and int(getattr(v, "salary_from")) >= min_salary_val
+                    if v.salary_from is not None
+                    and int(v.salary_from) >= min_salary_val
                 ]
 
         return vacancies
@@ -148,6 +144,7 @@ class JsonStorage(AbstractVacancyStorage):
         Удаляет вакансию из хранилища по URL.
 
         Если вакансии с таким URL нет, метод просто ничего не делает.
+
         :param vacancy: экземпляр Vacancy, который нужно удалить.
         """
         raw = self._load_raw()
