@@ -114,6 +114,10 @@ def test_filter_by_keyword_uses_internal_filtering() -> None:
     v2 = make_vacancy(2, "Java Dev", 200_000)
     v3 = make_vacancy(3, "Senior Python Engineer", 300_000)
 
+    # Делаем так, чтобы только v1 и v3 содержали слово "python"
+    v2.requirement = "Разработка на Java и Spring"
+    v2.responsibility = "Поддержка Java-сервисов"
+
     storage = DummyStorage()
     storage.add_vacancies([v1, v2, v3])
 
