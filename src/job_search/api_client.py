@@ -13,7 +13,7 @@ class ApiClient:
 
     Обязанности класса:
     - выполнять запросы к API (через HHApi);
-    - сохранять вакансии в хранилище (JSON, CSV и т.д.);
+    - сохранять вакансии в хранилище;
     - загружать вакансии из хранилища;
     - обеспечивать единое рабочее API для верхнего уровня программы.
     """
@@ -22,8 +22,8 @@ class ApiClient:
         """
         Конструктор API-клиента.
 
-        :param api: объект, реализующий взаимодействие с API hh.ru
-        :param storage: объект хранилища вакансий (JSON и т.д.)
+        :param api: объект, реализующий взаимодействие с API hh.ru.
+        :param storage: объект хранилища вакансий.
         """
         self.api = api
         self.storage = storage
@@ -32,9 +32,9 @@ class ApiClient:
         """
         Выполняет поиск вакансий на hh.ru и сохраняет их в хранилище.
 
-        :param keyword: поисковый запрос (например: "Python разработчик")
-        :param pages: количество страниц API, которые нужно загрузить
-        :return: список найденных вакансий
+        :param keyword: поисковый запрос (например: "Python разработчик").
+        :param pages: количество страниц API, которые нужно загрузить.
+        :return: список найденных вакансий.
         """
         vacancies = self.api.get_vacancies(keyword=keyword, pages=pages)
         self.storage.add_vacancies(vacancies)
@@ -42,21 +42,24 @@ class ApiClient:
 
     def load_from_storage(self) -> List[Vacancy]:
         """
-        Загружает список вакансий из хранилища.
+        Загружает все вакансии из хранилища.
 
-        :return: список объектов Vacancy
+        :return: список объектов Vacancy.
         """
-        return self.storage.load_vacancies()
+        return self.storage.get_vacancies()
 
     def filter_by_keyword(self, keyword: str) -> List[Vacancy]:
         """
         Фильтрует вакансии по ключевому слову в:
-        - названии вакансии
-        - требованиях
-        - обязанностях
+        - названии вакансии;
+        - требованиях;
+        - обязанностях.
+
+        :param keyword: ключевое слово для поиска (например: "python").
+        :return: список подходящих вакансий.
         """
         keyword = keyword.lower()
-        all_vacancies = self.storage.load_vacancies()
+        all_vacancies = self.storage.get_vacancies()
 
         result: list[Vacancy] = []
         for vac in all_vacancies:
@@ -74,7 +77,8 @@ class ApiClient:
         """
         Возвращает топ N вакансий с самой высокой зарплатой.
 
-        :param n: количество вакансий в топе
+        :param n: количество вакансий в топе.
+        :return: список вакансий, отсортированных по убыванию зарплаты.
         """
-        vacancies = self.storage.load_vacancies()
+        vacancies = self.storage.get_vacancies()
         return sorted(vacancies, reverse=True)[:n]
