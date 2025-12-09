@@ -12,7 +12,8 @@ class Vacancy:
     Особенности реализации:
     - поддерживает простой конструктор из теста:
       Vacancy("Dev junior", "url1", 100, "desc")
-    - поддерживает расширенный вариант для данных с hh.ru (через from_hh_dict / from_dict);
+    - поддерживает расширенный вариант для данных
+    с hh.ru (через from_hh_dict / from_dict);
     - вакансии сравниваются и сортируются по уровню зарплаты.
     """
 
@@ -20,21 +21,34 @@ class Vacancy:
     sort_index: int = field(init=False, repr=False, compare=True)
 
     # ===== Простая модель (то, что использует тест) =====
-    title: Optional[str] = field(default=None, compare=False)        # Название вакансии (для теста)
-    url: Optional[str] = field(default=None, compare=False)          # Ссылка на вакансию
-    salary: Optional[int] = field(default=None, compare=False)       # Зарплата (для теста)
-    description: Optional[str] = field(default=None, compare=False)  # Описание (для теста)
+    title: Optional[str] = field(default=None, compare=False)
+    # Название вакансии (для теста)
+    url: Optional[str] = field(default=None, compare=False)
+    # Ссылка на вакансию
+    salary: Optional[int] = field(default=None, compare=False)
+    # Зарплата (для теста)
+    description: Optional[str] = field(default=None, compare=False)
+    # Описание (для теста)
 
     # ===== Расширенная модель для hh.ru =====
-    id: Optional[str] = field(default=None, compare=False)                # ID вакансии на hh.ru
-    name: Optional[str] = field(default=None, compare=False)              # Название вакансии с hh.ru
-    salary_from: Optional[int] = field(default=None, compare=False)       # Нижняя граница зарплаты
-    salary_to: Optional[int] = field(default=None, compare=False)         # Верхняя граница зарплаты
-    salary_currency: Optional[str] = field(default=None, compare=False)   # Валюта
-    area_name: Optional[str] = field(default=None, compare=False)         # Город / регион
-    employer_name: Optional[str] = field(default=None, compare=False)     # Название компании
-    requirement: Optional[str] = field(default=None, compare=False)       # Требования
-    responsibility: Optional[str] = field(default=None, compare=False)    # Обязанности
+    id: Optional[str] = field(default=None, compare=False)
+    # ID вакансии на hh.ru
+    name: Optional[str] = field(default=None, compare=False)
+    # Название вакансии с hh.ru
+    salary_from: Optional[int] = field(default=None, compare=False)
+    # Нижняя граница зарплаты
+    salary_to: Optional[int] = field(default=None, compare=False)
+    # Верхняя граница зарплаты
+    salary_currency: Optional[str] = field(default=None, compare=False)
+    # Валюта
+    area_name: Optional[str] = field(default=None, compare=False)
+    # Город / регион
+    employer_name: Optional[str] = field(default=None, compare=False)
+    # Название компании
+    requirement: Optional[str] = field(default=None, compare=False)
+    # Требования
+    responsibility: Optional[str] = field(default=None, compare=False)
+    # Обязанности
 
     # ------------------------------------------------------------------
     # Инициализация

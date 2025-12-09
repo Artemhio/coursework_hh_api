@@ -62,7 +62,9 @@ def user_interaction(client: ApiClient) -> None:
     print(f"Найдено и сохранено вакансий: {len(found)}")
 
     # Фильтрация
-    filter_kw = input("\nВведите слово для фильтрации по описанию (или Enter): ").strip()
+    filter_kw = input(
+        "\nВведите слово для фильтрации по описанию (или Enter): "
+    ).strip()
 
     if filter_kw:
         filtered = client.filter_by_keyword(filter_kw)
@@ -72,7 +74,9 @@ def user_interaction(client: ApiClient) -> None:
         filtered = client.load_from_storage()
 
     # TOP N
-    top_raw = input("\nСколько вакансий вывести в ТОП по зарплате? (например: 5): ").strip()
+    top_raw = input(
+        "\nСколько вакансий вывести в ТОП по зарплате? (например: 5): "
+    ).strip()
     try:
         top_n = int(top_raw)
         top_list = client.top_by_salary(top_n)
