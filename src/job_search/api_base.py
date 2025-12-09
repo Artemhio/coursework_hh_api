@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import List
 
 from .vacancy import Vacancy
 
@@ -10,17 +9,28 @@ class AbstractVacancyAPI(ABC):
     """
     Абстрактный класс для работы с API сервисов с вакансиями.
 
-    Конкретные реализации (например, HHApi) должны уметь
-    получать список вакансий по ключевому слову.
+    Задачи класса:
+    - определить единый интерфейс подключения к API;
+    - определить единый интерфейс получения вакансий по ключевому слову.
     """
 
     @abstractmethod
-    def get_vacancies(self, keyword: str, pages: int = 1) -> List[Vacancy]:
+    def _connect(self) -> None:
         """
-        Получить список вакансий по ключевому слову.
+        Выполняет подключение к API.
 
-        :param keyword: поисковый запрос
-        :param pages: количество страниц выборки
-        :return: список объектов Vacancy
+        Конкретная реализация может, например, проверять доступность
+        базового URL или выполнять пробный запрос.
+        """
+        raise NotImplementedError
+
+    @abstractmethod
+    def get_vacancies(self, keyword: str, pages: int = 1) -> list[Vacancy]:
+        """
+        Возвращает список вакансий по ключевому слову.
+
+        :param keyword: поисковый запрос (например, 'Python разработчик').
+        :param pages: количество страниц результатов API.
+        :return: список объектов Vacancy.
         """
         raise NotImplementedError
