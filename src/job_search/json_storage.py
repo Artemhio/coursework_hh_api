@@ -95,7 +95,7 @@ class JsonStorage(AbstractVacancyStorage):
         Возвращает вакансии, отфильтрованные по критериям.
 
         Поддерживаемые критерии (минимальный набор):
-        - city: город (строка, сравнение по равенству без учёта регистра);
+        - area / city: город (строка, сравнение по равенству без учёта регистра);
         - keyword: ключевое слово в названии/описании без учёта регистра;
         - min_salary: минимальная зарплата (по полю salary_from).
 
@@ -113,16 +113,17 @@ class JsonStorage(AbstractVacancyStorage):
                 # пропускаем запись.
                 continue
 
-        city = criteria.get("city")
+        # area / city — синонимы, тесты используют area
+        area = criteria.get("area") or criteria.get("city")
         keyword = criteria.get("keyword")
         min_salary = criteria.get("min_salary")
 
-        if city:
-            city_lower = str(city).lower()
+        if area:
+            area_lower = str(area).lower()
             vacancies = [
                 v
                 for v in vacancies
-                if v.area_name and v.area_name.lower() == city_lower
+                if (v.area_name or "").lower() == area_lower
             ]
 
         if keyword:
