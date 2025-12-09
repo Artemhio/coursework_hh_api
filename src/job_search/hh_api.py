@@ -4,72 +4,82 @@ from typing import Any
 
 import requests
 
-from .api_client import APIClient
+from .api_base import AbstractVacancyAPI
+from .vacancy import Vacancy
 
 
-class HeadHunterAPI(APIClient):
-    """Клиент для работы с API поиска вакансий HeadHunter (hh.ru)."""
+class HHApi(AbstractVacancyAPI):
+    """
+    Класс для работы с API hh.ru.
 
-    _BASE_URL: str = "https://api.hh.ru/vacancies"
+    Отвечает только за получение «сырых» данных с сайта hh.ru
+    и преобразование их в объекты Vacancy.
+    """
 
-    def __init__(self, per_page: int = 50, timeout: int = 10) -> None:
+    BASE_URL = "https://api.hh.ru/vacancies"
+
+    def __init__(self, per_page: int = 20) -> None:
         """
-        :param per_page: количество вакансий на одной странице результата
-        :param timeout: максимальное время ожидания ответа от сервера в секундах
+        Создаёт клиент для работы с API hh.ru.
+
+        :param per_page: количество вакансий на одной странице ответа API.
         """
         self._per_page = per_page
-        self._timeout = timeout
-        self._session = requests.Session()
-        self._headers = {"User-Agent": "HH-User-Agent"}
+        # Без User-Agent hh иногда ругается
+        self._headers = {"User-Agent": "coursework-hh-api-bot"}
 
     def _connect(self) -> None:
         """
-        Выполняет пробный запрос к базовому URL и проверяет статус-код ответа.
+        Выполняет подключение к API hh.ru.
 
-        Если API недоступен, выбрасывает исключение ConnectionError.
+        Здесь выполняется пробный запрос к базовому URL,
+        а также проверяется статус-код ответа.
         """
-        response = self._session.get(
-            self._BASE_URL,
+        response = requests.get(
+            self.BASE_URL,
             headers=self._headers,
-            params={"per_page": 1},
-            timeout=self._timeout,
+            timeout=5,
         )
-        if response.status_code != 200:
-            raise ConnectionError(
-                f"HeadHunter API is not available, status: {response.status_code}"
-            )
+        if response.status_code >= 400:
+            response.raise_for_status()
 
-    def get_vacancies(
-        self,
-        query: str,
-        per_page: int | None = None,
-        page: int = 0,
-    ) -> list[dict[str, Any]]:
+    def get_vacancies(self, keyword: str, pages: int = 1) -> list[Vacancy]:
         """
-        Запрашивает вакансии с hh.ru по ключевому слову.
+        Получить список вакансий по ключевому слову.
 
-        Сейчас для простоты получаем только одну страницу.
-        При необходимости можно реализовать цикл по всем страницам.
-
-        :param query: текст запроса для поиска вакансий
-        :param per_page: количество вакансий на странице (если None — используется значение по умолчанию)
-        :param page: номер страницы, начиная с 0
-        :return: список словарей с данными вакансий из ответа API
+        :param keyword: поисковый запрос (например, 'Python разработчик').
+        :param pages: сколько страниц результатов API нужно загрузить.
+        :return: список объектов Vacancy.
         """
+        # Перед получением данных выполняем подключение к API
         self._connect()
 
-        params = {
-            "text": query,
-            "per_page": per_page or self._per_page,
-            "page": page,
-        }
+        all_vacancies: list[Vacancy] = []
 
-        response = self._session.get(
-            self._BASE_URL,
-            headers=self._headers,
-            params=params,
-            timeout=self._timeout,
-        )
-        response.raise_for_status()
-        data = response.json()
-        return data.get("items", [])
+        for page in range(pages):
+            params = {
+                "text": keyword,
+                "page": page,
+                "per_page": self._per_page,
+            }
+
+            response = requests.get(
+                self.BASE_URL,
+                headers=self._headers,
+                params=params,
+                timeout=10,
+            )
+            response.raise_for_status()
+            data: dict[str, Any] = response.json()
+
+            # Забираем данные из ключа "items" и собираем список вакансий
+            for item in data.get("items", []):
+                vacancy = Vacancy.from_hh_dict(item)
+                all_vacancies.append(vacancy)
+
+            # Если страниц меньше, чем мы запросили — выходим раньше
+            pages_total = data.get("pages")
+            if isinstance(pages_total, int) and page >= pages_total - 1:
+                break
+
+        return all_vacancies

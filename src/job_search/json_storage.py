@@ -2,91 +2,174 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Iterable, Any
+from typing import Any, Iterable
 
 from .storage_base import AbstractVacancyStorage
 from .vacancy import Vacancy
 
 
-class JSONStorage(AbstractVacancyStorage):
+class JsonStorage(AbstractVacancyStorage):
     """
-    Хранилище вакансий в виде JSON-файла.
+    Хранилище вакансий в JSON-файле.
 
-    Данные сохраняются в виде списка словарей, каждый словарь соответствует одной вакансии.
+    Сохраняет список вакансий в файл в виде списка словарей.
     """
 
-    def __init__(self, filename: str | Path = "data/vacancies.json") -> None:
+    def __init__(self, file_path: str | Path = "data/vacancies.json") -> None:
         """
-        :param filename: путь к файлу, где будут храниться вакансии
-        """
-        self._filename = Path(filename)
-        self._filename.parent.mkdir(parents=True, exist_ok=True)
+        Создаёт экземпляр хранилища.
 
-    def _read_raw(self) -> list[dict[str, Any]]:
+        :param file_path: путь к JSON-файлу с вакансиями.
         """
-        Читает «сырые» данные из файла.
+        self.__file_path = Path(file_path)
 
-        :return: список словарей, если файл существует и корректен, иначе пустой список
+    @property
+    def file_path(self) -> Path:
         """
-        if not self._filename.exists():
+        Возвращает путь к JSON-файлу с вакансиями.
+
+        Свойство нужно для безопасного доступа к приватному атрибуту.
+        """
+        return self.__file_path
+
+    def _load_raw(self) -> list[dict[str, Any]]:
+        """
+        Считывает данные из JSON-файла и возвращает список словарей.
+
+        Если файл отсутствует или повреждён, возвращает пустой список.
+        """
+        if not self.__file_path.exists():
             return []
-        with self._filename.open("r", encoding="utf-8") as f:
-            try:
+
+        try:
+            with self.__file_path.open("r", encoding="utf-8") as f:
                 data = json.load(f)
-            except json.JSONDecodeError:
-                return []
+        except (json.JSONDecodeError, OSError):
+            return []
+
         if not isinstance(data, list):
             return []
-        return data
 
-    def _write_raw(self, items: list[dict[str, Any]]) -> None:
+        # Оставляем только словари на случай мусора в файле
+        return [item for item in data if isinstance(item, dict)]
+
+    def _save_raw(self, data: list[dict[str, Any]]) -> None:
         """
-        Записывает список словарей в JSON-файл, перезаписывая его содержимое.
+        Сохраняет список словарей в JSON-файл.
+
+        :param data: список словарей с данными вакансий.
         """
-        with self._filename.open("w", encoding="utf-8") as f:
-            json.dump(items, f, ensure_ascii=False, indent=2)
+        self.__file_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.__file_path.open("w", encoding="utf-8") as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
 
     def add_vacancies(self, vacancies: Iterable[Vacancy]) -> None:
         """
-        Добавляет вакансии в файл, избегая дублирования по URL.
-        """
-        existing = self._read_raw()
-        existing_urls = {item.get("url") for item in existing}
+        Добавляет вакансии в файл, избегая дублей по полю URL.
 
+        :param vacancies: итерируемый объект с экземплярами Vacancy.
+        """
+        raw = self._load_raw()
+        existing_urls = {
+            item.get("url")
+            for item in raw
+            if isinstance(item, dict) and item.get("url") is not None
+        }
+
+        changed = False
         for vacancy in vacancies:
-            if vacancy.url not in existing_urls:
-                existing.append(vacancy.to_dict())
-                existing_urls.add(vacancy.url)
+            url = vacancy.url
+            if not url or url in existing_urls:
+                continue
 
-        self._write_raw(existing)
+            vacancy_dict = vacancy.to_dict()
+            raw.append(vacancy_dict)
+            existing_urls.add(url)
+            changed = True
 
-    def get_vacancies(self, **criteria) -> list[Vacancy]:
+        if changed:
+            self._save_raw(raw)
+
+    def get_vacancies(self, **criteria: Any) -> list[Vacancy]:
         """
-        Возвращает список объектов Vacancy, отфильтрованных по критериям.
+        Возвращает вакансии, отфильтрованные по критериям.
 
-        Поддерживаемый критерий:
-            - keywords: список ключевых слов для поиска в названии и описании
+        Поддерживаемые критерии (минимальный набор):
+        - area / city: город (строка, сравнение по равенству без учёта регистра);
+        - keyword: ключевое слово в названии/описании без учёта регистра;
+        - min_salary: минимальная зарплата (по полю salary_from).
+
+        :param criteria: критерии фильтрации.
+        :return: список подходящих вакансий.
         """
-        items = self._read_raw()
-        vacancies = [Vacancy.from_dict(item) for item in items]
+        raw = self._load_raw()
+        vacancies: list[Vacancy] = []
 
-        keywords: list[str] = criteria.get("keywords", [])
-        if keywords:
-            lowered = [w.lower() for w in keywords]
+        for item in raw:
+            try:
+                vacancies.append(Vacancy.from_dict(item))
+            except TypeError:
+                # Если структура словаря не совпала с __init__ Vacancy —
+                # пропускаем запись.
+                continue
+
+        # area / city — синонимы, тесты используют area
+        area = criteria.get("area") or criteria.get("city")
+        keyword = criteria.get("keyword")
+        min_salary = criteria.get("min_salary")
+
+        if area:
+            area_lower = str(area).lower()
             vacancies = [
                 v
                 for v in vacancies
-                if any(w in (v.title.lower() + " " + v.description.lower()) for w in lowered)
+                if (v.area_name or "").lower() == area_lower
             ]
+
+        if keyword:
+            kw_lower = str(keyword).lower()
+
+            def _matches_keyword(v: Vacancy) -> bool:
+                parts = [
+                    (v.name or "").lower(),
+                    (v.requirement or "").lower(),
+                    (v.responsibility or "").lower(),
+                ]
+                return any(kw_lower in part for part in parts)
+
+            vacancies = [v for v in vacancies if _matches_keyword(v)]
+
+        if min_salary is not None:
+            try:
+                min_salary_val = int(min_salary)
+            except (TypeError, ValueError):
+                min_salary_val = None
+
+            if min_salary_val is not None:
+                vacancies = [
+                    v
+                    for v in vacancies
+                    if v.salary_from is not None
+                    and int(v.salary_from) >= min_salary_val
+                ]
 
         return vacancies
 
     def delete_vacancy(self, vacancy: Vacancy) -> None:
         """
-        Удаляет вакансию из файла по URL.
+        Удаляет вакансию из хранилища по URL.
 
-        :param vacancy: объект вакансии, которую нужно удалить
+        Если вакансии с таким URL нет, метод просто ничего не делает.
+
+        :param vacancy: экземпляр Vacancy, который нужно удалить.
         """
-        items = self._read_raw()
-        filtered = [item for item in items if item.get("url") != vacancy.url]
-        self._write_raw(filtered)
+        raw = self._load_raw()
+        url_to_delete = vacancy.url
+
+        if not url_to_delete:
+            return
+
+        new_raw = [item for item in raw if item.get("url") != url_to_delete]
+
+        if len(new_raw) != len(raw):
+            self._save_raw(new_raw)

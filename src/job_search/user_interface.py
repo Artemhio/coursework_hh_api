@@ -1,90 +1,88 @@
 from __future__ import annotations
 
-from .hh_api import HeadHunterAPI
-from .json_storage import JSONStorage
-from .utils import (
-    cast_to_vacancies,
-    filter_vacancies_by_keywords,
-    filter_vacancies_by_salary_range,
-    get_top_vacancies,
-)
+from typing import List
+
+from .api_client import ApiClient
+from .vacancy import Vacancy
 
 
-def user_interaction() -> None:
+def print_vacancies(vacancies: List[Vacancy]) -> None:
     """
-    Консольный интерфейс взаимодействия с пользователем.
+    Печатает вакансии в человекочитаемом виде.
 
-    Последовательность шагов:
-    1. Запросить у пользователя параметры поиска.
-    2. Получить вакансии с hh.ru.
-    3. Сохранить их в JSON-файл.
-    4. Отфильтровать по ключевым словам и диапазону зарплат.
-    5. Показать топ N вакансий.
+    :param vacancies: список объектов Vacancy.
     """
-    hh_api = HeadHunterAPI()
-    storage = JSONStorage()
-
-    search_query = input("Введите поисковый запрос: ").strip()
-    if not search_query:
-        print("Поисковый запрос не может быть пустым.")
-        return
-
-    top_n_str = input("Введите количество вакансий для вывода в топ N: ").strip()
-    try:
-        top_n = int(top_n_str)
-    except ValueError:
-        print("N должно быть числом.")
-        return
-
-    filter_words_str = input(
-        "Введите ключевые слова для фильтрации вакансий (через пробел, можно пусто): "
-    ).strip()
-    filter_words = filter_words_str.split() if filter_words_str else []
-
-    salary_range_str = input(
-        "Введите диапазон зарплат (например, 100000-150000 или оставьте пустым): "
-    ).strip()
-    min_salary: int | None = None
-    max_salary: int | None = None
-    if salary_range_str:
-        parts = salary_range_str.replace(" ", "").split("-")
-        try:
-            if len(parts) == 2:
-                if parts[0]:
-                    min_salary = int(parts[0])
-                if parts[1]:
-                    max_salary = int(parts[1])
-        except ValueError:
-            print("Диапазон зарплат введён некорректно, фильтр по зарплате не будет применён.")
-
-    # 1. получаем сырые данные из API
-    raw_vacancies = hh_api.get_vacancies(search_query)
-
-    # 2. преобразуем их в объекты Vacancy
-    vacancies = cast_to_vacancies(raw_vacancies)
-
-    # 3. сохраняем в JSON-файл
-    storage.add_vacancies(vacancies)
-
-    # 4. фильтрация по ключевым словам
-    if filter_words:
-        vacancies = filter_vacancies_by_keywords(vacancies, filter_words)
-
-    # 5. фильтрация по диапазону зарплат
-    vacancies = filter_vacancies_by_salary_range(vacancies, min_salary, max_salary)
-
-    # 6. выбираем топ N по зарплате
-    vacancies = get_top_vacancies(vacancies, top_n)
-
     if not vacancies:
-        print("Вакансии по заданным параметрам не найдены.")
+        print("\n❗ Вакансий не найдено.")
         return
 
-    # 7. вывод результатов в человекочитаемом виде
-    for idx, vacancy in enumerate(vacancies, start=1):
-        print(f"{idx}. {vacancy.title} — {vacancy.salary} руб.")
-        if vacancy.employer:
-            print(f"   Работодатель: {vacancy.employer}")
-        print(f"   Ссылка: {vacancy.url}")
-        print(f"   Описание: {vacancy.description[:200]}...")
-        print()
+    print("\n==================== ВАКАНСИИ ====================")
+    for v in vacancies:
+        salary_text = ""
+        if v.salary_from and v.salary_to:
+            salary_text = f"{v.salary_from} — {v.salary_to} {v.salary_currency or ''}"
+        elif v.salary_from:
+            salary_text = f"от {v.salary_from} {v.salary_currency or ''}"
+        elif v.salary_to:
+            salary_text = f"до {v.salary_to} {v.salary_currency or ''}"
+        else:
+            salary_text = "не указана"
+
+        print(
+            f"""
+Название: {v.name}
+Компания: {v.employer_name}
+Город: {v.area_name}
+Зарплата: {salary_text}
+URL: {v.url}
+"""
+        )
+    print("=================================================\n")
+
+
+def user_interaction(client: ApiClient) -> None:
+    """
+    Основная функция взаимодействия с пользователем.
+
+    :param client: объект ApiClient, объединяющий API и хранилище.
+    """
+    print("\nДобро пожаловать в поиск вакансий HH!\n")
+
+    keyword = input("Введите поисковый запрос (например: Python): ").strip()
+    pages_raw = input("Сколько страниц загрузить? (по умолчанию 1): ").strip()
+
+    try:
+        pages = int(pages_raw) if pages_raw else 1
+    except ValueError:
+        pages = 1
+
+    print("\n▶ Получаем вакансии с hh.ru...\n")
+    found = client.search_and_save(keyword, pages)
+
+    print(f"Найдено и сохранено вакансий: {len(found)}")
+
+    # Фильтрация
+    filter_kw = input(
+        "\nВведите слово для фильтрации по описанию (или Enter): "
+    ).strip()
+
+    if filter_kw:
+        filtered = client.filter_by_keyword(filter_kw)
+        print(f"\nВакансий после фильтрации: {len(filtered)}")
+        print_vacancies(filtered)
+    else:
+        filtered = client.load_from_storage()
+
+    # TOP N
+    top_raw = input(
+        "\nСколько вакансий вывести в ТОП по зарплате? (например: 5): "
+    ).strip()
+    try:
+        top_n = int(top_raw)
+        top_list = client.top_by_salary(top_n)
+        print("\nТОП вакансий по зарплате:")
+        print_vacancies(top_list)
+    except ValueError:
+        print("\nТОП по зарплате пропущен.")
+
+    print("\nРабота программы завершена.\n")

@@ -1,129 +1,165 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
-from functools import total_ordering
-from typing import Any, Dict
+from dataclasses import asdict, dataclass, field
+from typing import Any, Dict, Optional
 
 
-@total_ordering
-@dataclass(slots=True)
+@dataclass(order=True, slots=True)
 class Vacancy:
     """
-    Класс, описывающий одну вакансию.
+    Класс, представляющий вакансию, полученную с hh.ru или из локального
+    хранилища.
 
-    Атрибуты:
-        title: название вакансии
-        url: ссылка на вакансию
-        salary: зарплата в виде целого числа (0, если не указана)
-        description: краткое описание или требования
-        employer: название компании-работодателя (может быть None)
+    Основная логика:
+    - вакансии можно сравнивать и сортировать по уровню зарплаты;
+    - объект можно создать из словаря hh.ru (метод from_hh_dict);
+    - объект можно сохранить в JSON и восстановить (to_dict / from_dict);
+    - данные атрибутов валидируются при инициализации.
     """
 
-    title: str
+    # Первое поле используется для сравнения (order=True)
+    sort_index: int = field(init=False, repr=False, compare=True)
+
+    # Основные данные вакансии
+    id: str
+    name: str
     url: str
-    salary: int
-    description: str
-    employer: str | None = None
+
+    # Зарплата
+    salary_from: Optional[int] = None
+    salary_to: Optional[int] = None
+    salary_currency: Optional[str] = None
+
+    # Дополнительная информация
+    area_name: Optional[str] = None  # Город / регион
+    employer_name: Optional[str] = None  # Название компании
+    requirement: Optional[str] = None  # Требования
+    responsibility: Optional[str] = None  # Обязанности
 
     def __post_init__(self) -> None:
-        """Выполняет валидацию полей после инициализации dataclass."""
-        self.title = self._validate_str(self.title, "title")
-        self.url = self._validate_str(self.url, "url")
-        self.salary = self._validate_salary(self.salary)
-        self.description = self._validate_str(self.description, "description")
-        if self.employer is not None:
-            self.employer = self._validate_str(self.employer, "employer")
-
-    # ==== методы сравнения по зарплате ====
-
-    def __eq__(self, other: object) -> bool:
-        """Сравнение вакансий по зарплате на равенство."""
-        if not isinstance(other, Vacancy):
-            return NotImplemented
-        return self.salary == other.salary
-
-    def __lt__(self, other: "Vacancy") -> bool:
-        """Сравнение вакансий по зарплате (меньше/больше)."""
-        if not isinstance(other, Vacancy):
-            return NotImplemented  # type: ignore[return-value]
-        return self.salary < other.salary
-
-    # ==== приватные методы валидации ====
-
-    @staticmethod
-    def _validate_str(value: str, field_name: str) -> str:
         """
-        Проверяет, что значение — непустая строка.
-
-        :param value: проверяемое значение
-        :param field_name: имя поля (для сообщения об ошибке)
+        Выполняет валидацию входных данных и рассчитывает значение зарплаты
+        для сортировки.
         """
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{field_name} must be a non-empty string")
-        return value.strip()
+        self.id = self._validate_id(self.id)
+        self.name = self._validate_text(self.name)
+        self.url = self._validate_url(self.url)
+        self.salary_from = self._validate_salary(self.salary_from)
+        self.salary_to = self._validate_salary(self.salary_to)
+        self.sort_index = self._get_sort_salary()
 
-    @staticmethod
-    def _validate_salary(value: int | None) -> int:
+    def _get_sort_salary(self) -> int:
         """
-        Приводит зарплату к целому числу и проверяет корректность.
+        Внутренний метод для вычисления «сортировочной» зарплаты.
 
-        Если значение None — возвращает 0 (зарплата не указана).
+        Логика:
+        - если есть и salary_from, и salary_to — берём среднее;
+        - если есть только одна граница — берём её;
+        - если зарплата не указана — возвращаем 0.
+        """
+        if self.salary_from is not None and self.salary_to is not None:
+            return (int(self.salary_from) + int(self.salary_to)) // 2
+        if self.salary_from is not None:
+            return int(self.salary_from)
+        if self.salary_to is not None:
+            return int(self.salary_to)
+        return 0
+
+    # ========= Приватные методы валидации =========
+
+    def _validate_id(self, value: Any) -> str:
+        """
+        Приватный метод валидации идентификатора вакансии.
+
+        Всегда приводит значение к строке.
+        """
+        return str(value)
+
+    def _validate_text(self, value: Any) -> str:
+        """
+        Приватный метод валидации текстовых полей.
+
+        Если значение отсутствует, возвращает пустую строку.
         """
         if value is None:
-            return 0
-        if not isinstance(value, int) or value < 0:
-            raise ValueError("salary must be a non-negative integer")
-        return value
+            return ""
+        return str(value)
 
-    # ==== методы конвертации ====
+    def _validate_url(self, value: Any) -> str:
+        """
+        Приватный метод валидации URL.
+
+        Если значение отсутствует, возвращает пустую строку.
+        """
+        text = str(value) if value is not None else ""
+        return text.strip()
+
+    def _validate_salary(self, value: Any) -> Optional[int]:
+        """
+        Приватный метод валидации зарплаты.
+
+        При невозможности преобразования к целому числу возвращает None.
+        """
+        if value is None:
+            return None
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            return None
+
+    # ========= Методы преобразования =========
+
+    @classmethod
+    def from_hh_dict(cls, data: Dict[str, Any]) -> "Vacancy":
+        """
+        Создаёт объект Vacancy из словаря, полученного от HH API.
+
+        Ожидаемая структура (упрощённо):
+        - id: str
+        - name: str
+        - alternate_url / url: str
+        - salary: {from, to, currency} или None
+        - area: {name}
+        - employer: {name}
+        - snippet: {requirement, responsibility}
+        """
+        salary: Dict[str, Any] = data.get("salary") or {}
+        area: Dict[str, Any] = data.get("area") or {}
+        employer: Dict[str, Any] = data.get("employer") or {}
+        snippet: Dict[str, Any] = data.get("snippet") or {}
+
+        salary_from = salary.get("from")
+        salary_to = salary.get("to")
+        currency = salary.get("currency")
+
+        return cls(
+            id=str(data.get("id", "")),
+            name=data.get("name", ""),
+            # alternate_url более человекочитаемый
+            url=data.get("alternate_url") or data.get("url", ""),
+            salary_from=salary_from,
+            salary_to=salary_to,
+            salary_currency=currency,
+            area_name=area.get("name"),
+            employer_name=employer.get("name"),
+            requirement=snippet.get("requirement"),
+            responsibility=snippet.get("responsibility"),
+        )
 
     def to_dict(self) -> Dict[str, Any]:
         """
-        Преобразует вакансию в словарь для сохранения в JSON.
+        Возвращает словарь с данными вакансии для сохранения в JSON.
 
-        :return: словарь с основными полями вакансии
+        Поле sort_index в словарь не попадает, так как это служебное поле.
         """
-        return {
-            "title": self.title,
-            "url": self.url,
-            "salary": self.salary,
-            "description": self.description,
-            "employer": self.employer,
-        }
+        data = asdict(self)
+        data.pop("sort_index", None)
+        return data
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> "Vacancy":
         """
-        Создаёт объект Vacancy из словаря.
-
-        Поддерживаются два формата:
-        - наш собственный (title, url, description, employer, salary);
-        - «сырой» формат ответа от hh.ru (name, alternate_url, snippet, employer, salary и т. д.).
+        Создаёт объект Vacancy из словаря, который был ранее
+        получен методом to_dict.
         """
-        raw_salary = data.get("salary")
-        if isinstance(raw_salary, dict):
-            # Формат hh.ru: {"from": ..., "to": ..., "currency": ...}
-            num = raw_salary.get("from") or raw_salary.get("to") or 0
-        else:
-            num = raw_salary or 0
-
-        employer = data.get("employer")
-        if isinstance(employer, dict):
-            employer_name = employer.get("name")
-        else:
-            employer_name = employer
-
-        description = data.get("description")
-        if not description:
-            snippet = data.get("snippet") or {}
-            description = " ".join(
-                part for part in [snippet.get("requirement"), snippet.get("responsibility")] if part
-            )
-
-        return cls(
-            title=data.get("title") or data.get("name", ""),
-            url=data.get("url") or data.get("alternate_url", ""),
-            salary=int(num),
-            description=description or "",
-            employer=employer_name,
-        )
+        return cls(**data)
