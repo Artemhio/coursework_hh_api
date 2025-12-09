@@ -15,13 +15,22 @@ class JsonStorage(AbstractVacancyStorage):
     Сохраняет список вакансий в файл в виде списка словарей.
     """
 
-    def __init__(self, file_path: str | Path) -> None:
+    def __init__(self, file_path: str | Path = "data/vacancies.json") -> None:
         """
         Создаёт экземпляр хранилища.
 
         :param file_path: путь к JSON-файлу с вакансиями.
         """
-        self.file_path = Path(file_path)
+        self.__file_path = Path(file_path)
+
+    @property
+    def file_path(self) -> Path:
+        """
+        Возвращает путь к JSON-файлу с вакансиями.
+
+        Свойство нужно для безопасного доступа к приватному атрибуту.
+        """
+        return self.__file_path
 
     def _load_raw(self) -> list[dict[str, Any]]:
         """
@@ -29,11 +38,11 @@ class JsonStorage(AbstractVacancyStorage):
 
         Если файл отсутствует или повреждён, возвращает пустой список.
         """
-        if not self.file_path.exists():
+        if not self.__file_path.exists():
             return []
 
         try:
-            with self.file_path.open("r", encoding="utf-8") as f:
+            with self.__file_path.open("r", encoding="utf-8") as f:
                 data = json.load(f)
         except (json.JSONDecodeError, OSError):
             return []
@@ -50,8 +59,8 @@ class JsonStorage(AbstractVacancyStorage):
 
         :param data: список словарей с данными вакансий.
         """
-        self.file_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.file_path.open("w", encoding="utf-8") as f:
+        self.__file_path.parent.mkdir(parents=True, exist_ok=True)
+        with self.__file_path.open("w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=2)
 
     def add_vacancies(self, vacancies: Iterable[Vacancy]) -> None:
@@ -81,14 +90,14 @@ class JsonStorage(AbstractVacancyStorage):
         if changed:
             self._save_raw(raw)
 
-    def get_vacancies(self, **criteria) -> list[Vacancy]:
+    def get_vacancies(self, **criteria: Any) -> list[Vacancy]:
         """
         Возвращает вакансии, отфильтрованные по критериям.
 
-        Поддерживаемые критерии:
-        - area / city: город (сравнение по полю area_name, без учёта регистра);
-        - keyword: ключевое слово в названии, требованиях или обязанностях;
-        - min_salary: минимальная зарплата (по сортировочному значению зарплаты).
+        Поддерживаемые критерии (минимальный набор):
+        - city: город (строка, сравнение по равенству без учёта регистра);
+        - keyword: ключевое слово в названии/описании без учёта регистра;
+        - min_salary: минимальная зарплата (по полю salary_from).
 
         :param criteria: критерии фильтрации.
         :return: список подходящих вакансий.
@@ -99,21 +108,21 @@ class JsonStorage(AbstractVacancyStorage):
         for item in raw:
             try:
                 vacancies.append(Vacancy.from_dict(item))
-            except (TypeError, ValueError):
-                # Если структура словаря не совпала с ожидаемой — пропускаем.
+            except TypeError:
+                # Если структура словаря не совпала с __init__ Vacancy —
+                # пропускаем запись.
                 continue
 
-        # Поддерживаем синонимы area/city
-        area = criteria.get("area") or criteria.get("city")
+        city = criteria.get("city")
         keyword = criteria.get("keyword")
         min_salary = criteria.get("min_salary")
 
-        if area:
-            area_lower = str(area).lower()
+        if city:
+            city_lower = str(city).lower()
             vacancies = [
                 v
                 for v in vacancies
-                if (v.area_name or "").lower() == area_lower
+                if v.area_name and v.area_name.lower() == city_lower
             ]
 
         if keyword:
@@ -137,8 +146,10 @@ class JsonStorage(AbstractVacancyStorage):
 
             if min_salary_val is not None:
                 vacancies = [
-                    v for v in vacancies
-                    if v.sort_index >= min_salary_val
+                    v
+                    for v in vacancies
+                    if v.salary_from is not None
+                    and int(v.salary_from) >= min_salary_val
                 ]
 
         return vacancies
@@ -152,9 +163,9 @@ class JsonStorage(AbstractVacancyStorage):
         :param vacancy: экземпляр Vacancy, который нужно удалить.
         """
         raw = self._load_raw()
-        url_to_delete = getattr(vacancy, "url", None)
+        url_to_delete = vacancy.url
 
-        if url_to_delete is None:
+        if not url_to_delete:
             return
 
         new_raw = [item for item in raw if item.get("url") != url_to_delete]
