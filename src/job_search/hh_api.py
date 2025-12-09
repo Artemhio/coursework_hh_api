@@ -1,65 +1,72 @@
 from __future__ import annotations
 
 from typing import Any, List
-
 import requests
 
 from .vacancy import Vacancy
+from .api_base import AbstractVacancyAPI
 
 
-class HHApi:
+class HHApi(AbstractVacancyAPI):
     """
     Класс для работы с API hh.ru.
 
-    Отвечает только за получение «сырых» вакансий с сайта hh.ru
-    и преобразование их в объекты Vacancy.
+    Реализует запросы к внешнему API и преобразование
+    полученных данных в объекты Vacancy.
     """
 
-    BASE_URL = "https://api.hh.ru/vacancies"
+    _BASE_URL = "https://api.hh.ru/vacancies"
 
     def __init__(self, per_page: int = 20) -> None:
         """
-        Создаёт клиент для работы с API hh.ru.
+        Конструктор клиента API.
 
-        :param per_page: количество вакансий на одной странице ответа API.
+        :param per_page: количество вакансий на одной странице ответа
         """
-        self.per_page = per_page
-        # Без User-Agent hh иногда ругается
-        self.headers = {"User-Agent": "coursework-hh-api-bot"}
+        self._per_page = per_page
+        self._headers = {"User-Agent": "coursework-hh-api-bot"}
 
-    def get_vacancies(self, keyword: str, pages: int = 1) -> list[Vacancy]:
+    def _request(self, params: dict[str, Any]) -> dict[str, Any]:
+        """
+        Приватный метод для отправки HTTP-запроса к API hh.ru.
+
+        :param params: параметры запроса
+        :return: JSON-ответ API в виде словаря
+        """
+        response = requests.get(
+            self._BASE_URL,
+            headers=self._headers,
+            params=params,
+            timeout=10,
+        )
+        response.raise_for_status()
+        return response.json()
+
+    def get_vacancies(self, keyword: str, pages: int = 1) -> List[Vacancy]:
         """
         Получить список вакансий по ключевому слову.
 
-        :param keyword: поисковый запрос (например, 'Python разработчик').
-        :param pages: сколько страниц результатов API нужно загрузить.
-        :return: список объектов Vacancy.
+        :param keyword: поисковый запрос
+        :param pages: количество страниц
+        :return: список объектов Vacancy
         """
-        all_vacancies: list[Vacancy] = []
+        all_vacancies: List[Vacancy] = []
 
         for page in range(pages):
             params = {
                 "text": keyword,
                 "page": page,
-                "per_page": self.per_page,
+                "per_page": self._per_page,
             }
 
-            response = requests.get(
-                self.BASE_URL,
-                headers=self.headers,
-                params=params,
-                timeout=10,
-            )
-            response.raise_for_status()
-            data: dict[str, Any] = response.json()
+            data = self._request(params)
+            items = data.get("items", [])
 
-            for item in data.get("items", []):
-                vacancy = Vacancy.from_hh_dict(item)
-                all_vacancies.append(vacancy)
+            for item in items:
+                all_vacancies.append(Vacancy.from_hh_dict(item))
 
-            # Если страниц меньше, чем мы запросили — выходим раньше
-            pages_total = data.get("pages")
-            if isinstance(pages_total, int) and page >= pages_total - 1:
+            total_pages = data.get("pages")
+            if isinstance(total_pages, int) and page >= total_pages - 1:
                 break
 
         return all_vacancies
